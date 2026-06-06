@@ -12,12 +12,15 @@ if isinstance(src30, list):
 # Telegram helper ekle
 TELEGRAM_HELPER = '''
 # ── Telegram bildirimi (Oscar) ────────────────────────────────────────────
+import os as _os
 import requests as _requests
 
 def _tg(text: str) -> None:
     """Oscar Telegram bildirimi. Token/chat yoksa sessizce atla."""
-    token = "8680964677:AAGp9MHbMKsAZRYH-Z_3yt9wQELCe6MLQYo"
-    chat  = "524569814"
+    token = _os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    chat  = _os.environ.get("TELEGRAM_CHAT_ID", "")
+    if not token or not chat:
+        return
     try:
         _requests.post(
             f"https://api.telegram.org/bot{token}/sendMessage",

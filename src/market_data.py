@@ -152,6 +152,17 @@ def _fetch_fear_greed() -> dict:
         return {}
 
 
+def _bybit_get(path: str, params: dict) -> dict:
+    """Bybit REST API helper — returns the 'result' object."""
+    url = "https://api.bybit.com" + path
+    resp = requests.get(url, params=params, timeout=10)
+    resp.raise_for_status()
+    data = resp.json()
+    if data.get("retCode", 0) != 0:
+        raise RuntimeError(data.get("retMsg", "Bybit API error"))
+    return data.get("result", {})
+
+
 def _fetch_liquidation_analysis(symbol: str, price: float, funding: float = 0.0) -> str:
     """Bybit order book'tan likidasyon bölgelerini hesapla."""
     try:
