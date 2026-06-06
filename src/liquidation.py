@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import time
-from typing import Any
 
 import requests
+
+logger = logging.getLogger(__name__)
 
 BYBIT_BASE = "https://api.bybit.com"
 
@@ -20,7 +22,7 @@ def _get(path: str, params: dict, retries: int = 2) -> dict:
             if data.get("retCode", 0) != 0:
                 raise RuntimeError(data.get("retMsg"))
             return data["result"]
-        except Exception as e:
+        except Exception:
             if attempt == retries - 1:
                 raise
             time.sleep(1)
@@ -54,7 +56,8 @@ def _find_liquidity_clusters(symbol: str, price: float) -> dict:
             "short_liq_zones": [{"price": p, "hacim_usd": round(v), "uzaklik_pct": pct_away(p)} for p, v in big_asks],
             "bid_ask_ratio":   round(total_bid / total_ask, 2) if total_ask > 0 else 1.0,
         }
-    except Exception:
+    except (requests.RequestException, RuntimeError, ValueError, TypeError) as exc:
+        logger.warning("Liquidity cluster lookup failed for %s: %s", symbol, exc)
         return {}
 
 
@@ -78,7 +81,8 @@ def _oi_change_rate(symbol: str) -> dict:
 
         return {"oi_son": round(latest), "oi_1s_once": round(oldest),
                 "oi_degisim_pct": degisim_pct, "cascade_riski": cascade}
-    except Exception:
+    except (requests.RequestException, RuntimeError, KeyError, ValueError, TypeError) as exc:
+        logger.warning("OI change rate fetch failed for %s: %s", symbol, exc)
         return {"oi_degisim_pct": 0.0, "cascade_riski": "bilinmiyor"}
 
 

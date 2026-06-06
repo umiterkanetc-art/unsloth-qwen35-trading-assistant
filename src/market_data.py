@@ -6,9 +6,11 @@ KuCoin public API is accessible from Google Colab/cloud IPs without geo-restrict
 
 from __future__ import annotations
 
+import logging
 import requests
 import pandas as pd
-import math
+
+logger = logging.getLogger(__name__)
 
 # KuCoin REST API — accessible from Colab/cloud (no geo-restriction)
 KUCOIN_BASE    = "https://api.kucoin.com"
@@ -148,18 +150,19 @@ def _fetch_fear_greed() -> dict:
             "label":       entry["value_classification"],
             "timestamp":   entry["timestamp"],
         }
-    except Exception:
+    except (requests.RequestException, KeyError, IndexError, ValueError) as exc:
+        logger.warning("Fear & Greed fetch failed: %s", exc)
         return {}
 
 
 def _fetch_liquidation_analysis(symbol: str, price: float, funding: float = 0.0) -> str:
-    """Bybit order book'tan likidasyon bölgelerini hesapla."""
+    """KuCoin order book'tan likidasyon bölgelerini hesapla."""
     try:
-        result = _bybit_get("/v5/market/orderbook", {
-            "category": "linear", "symbol": symbol, "limit": 200
-        })
-        bids = [(float(p), float(s)) for p, s in result.get("b", [])]
-        asks = [(float(p), float(s)) for p, s in result.get("a", [])]
+        kc_sym = _symbol_kucoin(symbol)
+        data = _get(KUCOIN_BASE + "/api/v1/market/orderbook/level2_100", {"symbol": kc_sym})
+        book = data.get("data", {})
+        bids = [(float(p), float(s)) for p, s in book.get("bids", [])]
+        asks = [(float(p), float(s)) for p, s in book.get("asks", [])]
         if not bids or not asks:
             return ""
 
@@ -189,7 +192,8 @@ def _fetch_liquidation_analysis(symbol: str, price: float, funding: float = 0.0)
         if funding_abs > 0.05:
             lines.append(f"Funding riski     : %{funding_abs:.4f} — aşırı, likidasyon cascade olası")
         return "\n".join(lines)
-    except Exception:
+    except (requests.RequestException, KeyError, ValueError, TypeError) as exc:
+        logger.warning("Liquidation analysis failed for %s: %s", symbol, exc)
         return ""
 
 
@@ -202,16 +206,16 @@ def _fetch_coinglass_ls(symbol: str) -> dict:
     coin = symbol.replace("USDT", "").replace("USDC", "").upper()
     try:
         data = _get(
-            f"https://fapi.coinglass.com/api/openInterest/v3/chart",
+            "https://fapi.coinglass.com/api/openInterest/v3/chart",
             {"symbol": coin, "timeType": "0", "exchangeName": "Bybit"},
             timeout=8,
         )
         # Fallback: if this endpoint fails, try alternative
         if not data.get("success"):
-            raise ValueError("no data")
+            raise ValueError("Coinglass primary endpoint returned no data")
         return {}
-    except Exception:
-        pass
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+        logger.debug("Coinglass primary endpoint failed for %s: %s", symbol, exc)
 
     # Alternative Coinglass public endpoint for long/short
     try:
@@ -226,8 +230,9 @@ def _fetch_coinglass_ls(symbol: str) -> dict:
                 "long_pct":  round(float(last.get("longRatio",  0)) * 100, 2),
                 "short_pct": round(float(last.get("shortRatio", 0)) * 100, 2),
             }
-    except Exception:
-        pass
+        logger.debug("Coinglass fallback returned no usable data for %s", symbol)
+    except (requests.RequestException, ValueError, KeyError, TypeError) as exc:
+        logger.debug("Coinglass fallback endpoint failed for %s: %s", symbol, exc)
 
     return {}
 
@@ -505,8 +510,8 @@ Mark price    : {mark_price}""")
         liq_block = _fetch_liquidation_analysis(symbol, current_price, funding_val_raw)
         if liq_block:
             sections.append(liq_block)
-    except Exception:
-        pass
+    except (ValueError, TypeError) as exc:
+        logger.warning("Liquidation context skipped for %s: %s", symbol, exc)
 
     if include_sentiment:
         fng = _fetch_fear_greed()
